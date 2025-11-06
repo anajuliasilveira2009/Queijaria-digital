@@ -1,0 +1,409 @@
+// Importações obrigatórias do Firebase
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+// Variáveis globais obrigatórias (Fornecidas pelo ambiente Canvas)
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+let db;
+let auth;
+let userId = null;
+let editingId = null;
+
+const form = document.getElementById('cheeseForm');
+const formTitle = document.getElementById('formTitle');
+const submitButton = document.getElementById('submitButton');
+const cancelButton = document.getElementById('cancelButton');
+const messageBox = document.getElementById('messageBox');
+const loadingIndicator = document.getElementById('loadingIndicator');
+const cheeseListElement = document.getElementById('cheeseList');
+const authStatusElement = document.getElementById('authStatus');
+
+// Constantes e Formatador de Moeda
+const pricePerKgInput = document.getElementById('pricePerKg');
+const weightKgInput = document.getElementById('weightKg');
+const totalPriceDisplay = document.getElementById('totalPriceDisplay');
+
+// Elementos de Cliente e Pagamento
+const customerNameInput = document.getElementById('customerName');
+const paymentMethodInput = document.getElementById('paymentMethod');
+
+const currencyFormatter = new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+});
+
+// Função para calcular e exibir o preço total no formulário
+function calculateTotal() {
+    const pricePerKg = parseFloat(pricePerKgInput.value) || 0;
+    const weightKg = parseFloat(weightKgInput.value) || 0;
+
+    const totalPrice = pricePerKg * weightKg;
+    totalPriceDisplay.textContent = currencyFormatter.format(totalPrice);
+}
+
+// Listener para recalcular o total ao digitar nos campos de preço ou peso
+pricePerKgInput.addEventListener('input', calculateTotal);
+weightKgInput.addEventListener('input', calculateTotal);
+// Garante que o cálculo inicial seja executado (mostra R$ 0,00)
+document.addEventListener('DOMContentLoaded', calculateTotal);
+
+
+// Helper para mostrar mensagens temporárias
+function showMessage(text, isError = false) {
+    messageBox.textContent = text;
+    messageBox.className = `mt-4 p-3 rounded-md ${isError ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
+    messageBox.style.display = 'block';
+    setTimeout(() => {
+        messageBox.style.display = 'none';
+    }, 5000);
+}
+
+// 1. Inicialização do Firebase e Autenticação
+async function initializeFirebaseAndAuth() {
+    try {
+        if (Object.keys(firebaseConfig).length === 0) {
+            throw new Error("Configuração do Firebase não encontrada. Verifique se o ambiente Canvas a forneceu.");
+        }
+
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // Configurar o listener de estado de autenticação
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid;
+                authStatusElement.innerHTML = `<span class="font-bold">Usuário Autenticado:</span> ${userId}`;
+                setupRealtimeListener();
+            } else {
+                // Tenta autenticar usando o token fornecido ou anonimamente
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            }
+        });
+    } catch (error) {
+        console.error("Erro ao inicializar Firebase ou autenticar:", error);
+        authStatusElement.innerHTML = `<span class="font-bold text-red-600">Erro de Autenticação:</span> ${error.message}`;
+        loadingIndicator.textContent = "Não foi possível conectar ao banco de dados. Verifique o console.";
+    }
+}
+
+// 2. Listener de Tempo Real (READ)
+function setupRealtimeListener() {
+    if (!db || !userId) return;
+
+    // Caminho para dados privados do usuário
+    const cheesesCollectionRef = collection(db, `artifacts/${appId}/users/${userId}/cheeses`);
+
+    // Usando onSnapshot para escutar mudanças em tempo real
+    onSnapshot(cheesesCollectionRef, (snapshot) => {
+        loadingIndicator.classList.add('hidden');
+
+        const cheeses = [];
+        snapshot.forEach(doc => {
+            const data = doc.data();
+            const cheeseData = {
+                id: doc.id,
+                name: data.name,
+                origin: data.origin,
+                type: data.type,
+                customerName: data.customerName,
+                paymentMethod: data.paymentMethod,
+                description: data.description,
+                pricePerKg: data.pricePerKg,
+                weightKg: data.weightKg,
+                totalPrice: data.totalPrice,
+                createdAt: data.createdAt ? new Date(data.createdAt) : new Date(0)
+            };
+            cheeses.push(cheeseData);
+        });
+
+        // Ordenar por data de criação (mais recente primeiro)
+        cheeses.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+        renderCheeses(cheeses);
+    }, (error) => {
+        console.error("Erro ao escutar dados em tempo real:", error);
+        showMessage("Erro ao carregar a lista de queijos. Consulte o console.", true);
+    });
+}
+
+// 3. Renderizar a lista de Queijos (READ)
+function renderCheeses(cheeses) {
+    cheeseListElement.innerHTML = ''; // Limpa a lista atual
+
+    if (cheeses.length === 0) {
+        cheeseListElement.innerHTML = `
+            <p class="col-span-full text-center text-gray-500 p-8 bg-white/50 rounded-lg">
+                Nenhum queijo cadastrado. Use o formulário acima para Inserir o primeiro!
+            </p>
+        `;
+        return;
+    }
+
+    cheeses.forEach(cheese => {
+        // Formatar o preço total para exibição
+        const formattedTotal = currencyFormatter.format(cheese.totalPrice || 0);
+        const formattedPricePerKg = currencyFormatter.format(cheese.pricePerKg || 0);
+
+        const cheeseCard = `
+            <div id="cheese-${cheese.id}" class="cheese-card bg-white p-5 rounded-xl shadow-lg border-t-4 border-amber-500 flex flex-col justify-between">
+                <div>
+                    <span class="inline-block bg-amber-200 text-amber-800 text-xs font-semibold px-3 py-1 rounded-full mb-2">
+                        ${cheese.type}
+                    </span>
+                    <h3 class="text-xl font-bold text-gray-900 mb-1">${cheese.name}</h3>
+                    <p class="text-sm text-gray-600 mb-2 italic">Origem: ${cheese.origin || 'Não Informada'}</p>
+
+                    <!-- Detalhes do Pedido -->
+                    <div class="mb-3 text-sm space-y-1 p-2 bg-gray-50 rounded-lg border">
+                        <p class="text-gray-700">
+                            Cliente: <span class="font-semibold text-gray-800">${cheese.customerName || 'Não Informado'}</span>
+                        </p>
+                        <p class="text-gray-700">
+                            Pagamento: <span class="font-semibold text-gray-800">${cheese.paymentMethod || 'Não Informado'}</span>
+                        </p>
+                    </div>
+
+                    <!-- Detalhes de Preço e Peso -->
+                    <div class="mb-3 text-sm font-medium space-y-1 p-2 bg-amber-50 rounded-lg">
+                        <p class="text-gray-700">
+                            Preço/Kg: <span class="font-semibold text-gray-800">${formattedPricePerKg}</span>
+                        </p>
+                        <p class="text-gray-700">
+                            Peso: <span class="font-semibold text-gray-800">${(cheese.weightKg || 0).toFixed(2)} Kg</span>
+                        </p>
+                        <p class="text-lg text-amber-700 font-extrabold border-t border-amber-300 pt-1 mt-1">
+                            Total: ${formattedTotal}
+                        </p>
+                    </div>
+
+                    <p class="text-gray-700 text-sm">${cheese.description}</p>
+                </div>
+
+                <div class="mt-4 flex space-x-2">
+                    <button type="button"
+                        onclick="window.startEdit('${cheese.id}')"
+                        class="flex-1 py-2 px-3 border border-transparent rounded-md text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition duration-150 shadow-md">
+                        Editar
+                    </button>
+                    <button type="button"
+                        onclick="window.confirmDelete('${cheese.id}', '${cheese.name}')"
+                        class="py-2 px-3 border border-transparent rounded-md text-sm font-medium text-white bg-red-500 hover:bg-red-600 transition duration-150 shadow-md">
+                        Deletar
+                    </button>
+                </div>
+            </div>
+        `;
+        cheeseListElement.insertAdjacentHTML('beforeend', cheeseCard);
+    });
+}
+
+// Variável temporária para armazenar a lista de queijos para edição
+let currentCheeses = [];
+
+// Atualiza a lista interna quando o listener é acionado (para fins de edição)
+// NOTE: window.renderCheeses foi substituído por uma função simples de armazenamento para este arquivo separado.
+const renderCheeses = window.renderCheeses = (cheeses) => {
+    currentCheeses = cheeses; // Armazena a lista
+    // Chamaria a função original se estivesse no arquivo principal.
+    // Como estamos separando, apenas armazenamos a lista.
+    originalRenderCheeses(cheeses); // Assume-se que a função de renderização foi definida no HTML
+};
+
+
+// 4. Inserir/Atualizar Queijo (CREATE & UPDATE)
+form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    if (!userId) {
+        showMessage("Autenticação não concluída. Tente novamente.", true);
+        return;
+    }
+
+    const name = document.getElementById('name').value;
+    const origin = document.getElementById('origin').value;
+    const type = document.getElementById('type').value;
+    const customerName = document.getElementById('customerName').value;
+    const paymentMethod = document.getElementById('paymentMethod').value;
+    const description = document.getElementById('description').value;
+
+    // Coleta e Cálculo de Preço/Peso
+    const pricePerKg = parseFloat(pricePerKgInput.value) || 30.00;
+    const weightKg = parseFloat(weightKgInput.value) || 0;
+    const totalPrice = (pricePerKg * weightKg).toFixed(2); // Calcula o total
+
+    // Cria o objeto de dados
+    const cheeseData = {
+        name,
+        origin,
+        type,
+        customerName,
+        paymentMethod,
+        description,
+        pricePerKg,
+        weightKg,
+        totalPrice: parseFloat(totalPrice) // Salva o total calculado como número
+    };
+
+    const collectionRef = collection(db, `artifacts/${appId}/users/${userId}/cheeses`);
+
+    try {
+        if (editingId) {
+            // Lógica de ATUALIZAÇÃO (Update)
+            const docRef = doc(collectionRef, editingId);
+            await updateDoc(docRef, cheeseData);
+            showMessage(`Queijo "${name}" (Pedido de ${customerName}) atualizado com sucesso!`);
+        } else {
+            // Lógica de CRIAÇÃO (Create / Inserir)
+            // Adiciona o timestamp de criação
+            cheeseData.createdAt = new Date().toISOString();
+            await addDoc(collectionRef, cheeseData);
+            showMessage(`Queijo "${name}" (Pedido de ${customerName}) inserido com sucesso!`);
+        }
+
+        resetForm();
+
+    } catch (error) {
+        console.error("Erro ao salvar o queijo:", error);
+        showMessage(`Erro ao salvar: ${error.message}`, true);
+    }
+});
+
+// 5. Iniciar Edição (UPDATE: Popula o formulário)
+window.startEdit = (id) => {
+    const cheeseToEdit = currentCheeses.find(c => c.id === id);
+
+    if (cheeseToEdit) {
+        // Popula os campos existentes
+        document.getElementById('editingId').value = id;
+        document.getElementById('name').value = cheeseToEdit.name;
+        document.getElementById('origin').value = cheeseToEdit.origin;
+        document.getElementById('type').value = cheeseToEdit.type;
+
+        // Popula Cliente e Pagamento
+        customerNameInput.value = cheeseToEdit.customerName || '';
+        paymentMethodInput.value = cheeseToEdit.paymentMethod || '';
+
+        document.getElementById('description').value = cheeseToEdit.description;
+
+        // Popula Peso e Preço
+        pricePerKgInput.value = cheeseToEdit.pricePerKg || 30.00;
+        weightKgInput.value = cheeseToEdit.weightKg || '';
+        calculateTotal(); // Recalcula o total na exibição do formulário
+
+        editingId = id; // Atualiza o estado de edição
+
+        // Atualiza a UI para o modo de edição
+        formTitle.textContent = `Editar Queijo: ${cheeseToEdit.name}`;
+        submitButton.textContent = 'Salvar Alterações';
+        cancelButton.classList.remove('hidden');
+
+        // Scrolla para o topo para ver o formulário
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+        showMessage("Queijo não encontrado para edição.", true);
+    }
+};
+
+// 6. Deletar Queijo (DELETE)
+async function deleteQueijo(id) {
+    if (!userId) {
+        showMessage("Autenticação não concluída.", true);
+        return;
+    }
+
+    try {
+        const collectionRef = collection(db, `artifacts/${appId}/users/${userId}/cheeses`);
+        const docRef = doc(collectionRef, id);
+        await deleteDoc(docRef);
+        showMessage("Queijo deletado com sucesso!");
+
+        // Se o queijo deletado era o que estava sendo editado, resetamos o formulário
+        if (editingId === id) {
+            resetForm();
+        }
+
+    } catch (error) {
+        console.error("Erro ao deletar o queijo:", error);
+        showMessage(`Erro ao deletar: ${error.message}`, true);
+    }
+}
+
+// 7. Implementação do Modal de Confirmação (Substitui alert/confirm)
+const modalHtml = `
+    <div id="confirmationModal" class="fixed inset-0 bg-gray-600 bg-opacity-75 z-50 flex items-center justify-center hidden">
+        <div class="bg-white p-6 rounded-lg shadow-2xl max-w-sm w-full">
+            <h3 class="text-xl font-bold text-gray-900 mb-4">Confirmar Deleção</h3>
+            <p id="modalMessage" class="text-gray-700 mb-6"></p>
+            <div class="flex justify-end space-x-3">
+                <button id="modalCancel" class="py-2 px-4 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition duration-150">
+                    Cancelar
+                </button>
+                <button id="modalConfirm" class="py-2 px-4 border border-transparent rounded-md text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition duration-150">
+                    Deletar
+                </button>
+            </div>
+        </div>
+    </div>
+`;
+
+// Verifica se a modal já existe no DOM antes de inserir (evita duplicidade no ambiente de preview)
+if (!document.getElementById('confirmationModal')) {
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+const modal = document.getElementById('confirmationModal');
+const modalMessage = document.getElementById('modalMessage');
+const modalCancel = document.getElementById('modalCancel');
+const modalConfirm = document.getElementById('modalConfirm');
+
+window.confirmDelete = (id, name) => {
+    modalMessage.textContent = `Tem certeza de que deseja DELETAR o queijo "${name}"? Esta ação não pode ser desfeita.`;
+    modal.classList.remove('hidden');
+
+    // Limpa listeners anteriores para evitar múltiplos cliques
+    modalConfirm.onclick = null;
+    modalCancel.onclick = null;
+
+    modalConfirm.onclick = () => {
+        modal.classList.add('hidden');
+        deleteQueijo(id); // Chama a função de deleção
+    };
+
+    modalCancel.onclick = () => {
+        modal.classList.add('hidden');
+    };
+};
+
+
+// 8. Resetar Formulário
+window.resetForm = () => {
+    form.reset();
+    editingId = null;
+    document.getElementById('editingId').value = '';
+
+    // Reseta os campos de cliente/pagamento
+    customerNameInput.value = '';
+    paymentMethodInput.value = '';
+
+    // Reseta os campos de preço/peso e recalcula o total
+    pricePerKgInput.value = '30.00'; // Define o valor padrão (R$ 30,00)
+    weightKgInput.value = '';
+    calculateTotal(); // Atualiza a exibição para R$ 0,00
+
+    // Reseta a UI do formulário
+    formTitle.textContent = 'Inserir Novo Queijo';
+    submitButton.textContent = 'Inserir Queijo';
+    cancelButton.classList.add('hidden');
+};
+
+// Inicia a aplicação
+initializeFirebaseAndAuth();

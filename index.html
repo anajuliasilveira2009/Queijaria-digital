@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Highub Queijaria Digital</title>
+    <!-- Carrega Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Define a fonte Inter -->
+     div id="app" class="max-w-4xl mx-auto">
+    <header class="text-center py-6 mb-8 bg-amber-700/90 text-white rounded-xl shadow-lg">
+        <h1 class="text-4xl font-bold tracking-tight">Highub Queijaria Digital</h1>
+        <p class="mt-2 text-amber-200">Gerenciamento de Queijos - C.R.U.D. Funcional</p>
+    </header>
+
+    <!-- Status de Autenticação e Usuário -->
+    <div id="authStatus" class="mb-6 p-3 bg-amber-100 border border-amber-300 rounded-lg text-sm">
+        Aguardando autenticação...
+    </div>
+
+    <!-- Formulário de Criação/Edição -->
+    <div class="bg-white p-6 rounded-xl shadow-2xl mb-8">
+        <h2 id="formTitle" class="text-2xl font-semibold text-gray-800 mb-4 border-b pb-2">Inserir Novo Queijo</h2>
+        <form id="cheeseForm" class="space-y-4">
+            <input type="hidden" id="editingId" value="">
+
+            <div>
+                <label for="name" class="block text-sm font-medium text-gray-700">Nome do Queijo</label>
+                <input type="text" id="name" required placeholder="Ex: Queijo Minas Frescal" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border">
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="origin" class="block text-sm font-medium text-gray-700">Origem / Região</label>
+                    <input type="text" id="origin" placeholder="Ex: Serra da Canastra, MG" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border">
+                </div>
+                <div>
+                    <label for="type" class="block text-sm font-medium text-gray-700">Tipo / Categoria</label>
+                    <select id="type" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border bg-white">
+                        <option value="">Selecione um Tipo</option>
+                        <option value="Fresco">Fresco</option>
+                        <option value="Massa Mole">Massa Mole</option>
+                        <option value="Massa Dura">Massa Dura</option>
+                        <option value="Azul">Azul</option>
+                        <option value="Cabra">Cabra</option>
+                        <option value="Outro">Outro</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Campos: Nome da Cliente e Forma de Pagamento -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="customerName" class="block text-sm font-medium text-gray-700">Nome da Cliente</label>
+                    <input type="text" id="customerName" required placeholder="Nome completo da cliente" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border">
+                </div>
+                <div>
+                    <label for="paymentMethod" class="block text-sm font-medium text-gray-700">Forma de Pagamento</label>
+                    <select id="paymentMethod" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border bg-white">
+                        <option value="">Selecione a Forma</option>
+                        <option value="Pix">Pix</option>
+                        <option value="Cartao">Cartão de Crédito/Débito</option>
+                        <option value="Dinheiro">Dinheiro</option>
+                        <option value="Transferencia">Transferência</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Campos de Preço e Quantidade (Kg) -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- Preço por Kg -->
+                <div>
+                    <label for="pricePerKg" class="block text-sm font-medium text-gray-700">Preço por Kg (R$)</label>
+                    <!-- Padrão definido para R$ 30,00 -->
+                    <input type="number" id="pricePerKg" step="0.01" value="30.00" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border">
+                </div>
+                <!-- Peso em Kg -->
+                <div>
+                    <label for="weightKg" class="block text-sm font-medium text-gray-700">Peso (Kg)</label>
+                    <input type="number" id="weightKg" step="0.01" min="0.01" required placeholder="Ex: 0.50" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border">
+                </div>
+                <!-- Preço Total Calculado -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Preço Total</label>
+                    <p id="totalPriceDisplay" class="mt-1 block w-full rounded-md bg-gray-100 text-lg font-bold text-amber-800 p-2 border border-gray-300">R$ 0,00</p>
+                </div>
+            </div>
+
+            <div>
+                <label for="description" class="block text-sm font-medium text-gray-700">Descrição</label>
+                <textarea id="description" rows="3" placeholder="Detalhes sobre sabor, textura e maturação." class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 p-2 border"></textarea>
+            </div>
+
+            <div class="flex space-x-4">
+                <button type="submit" id="submitButton" class="flex-1 py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500 transition duration-150">
+                    Inserir Queijo
+                </button>
+                <button type="button" id="cancelButton" class="py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition duration-150 hidden" onclick="resetForm()">
+                    Cancelar Edição
+                </button>
+            </div>
+        </form>
+        <div id="messageBox" class="mt-4 p-3 rounded-md hidden"></div>
+    </div>
+
+    <!-- Lista de Queijos (READ) -->
+    <h2 class="text-3xl font-bold text-gray-800 mb-6 border-b-4 border-amber-600 pb-2">Queijos Cadastrados</h2>
+    <div id="loadingIndicator" class="text-center text-lg text-gray-500 p-8">Carregando queijos...</div>
+    <div id="cheeseList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- Queijos serão renderizados aqui -->
+    </div>
+</div>
+
+<!-- O bloco de script (JavaScript) viria aqui no arquivo original -->
+
+
+</body>
+</html>
